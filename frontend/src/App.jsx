@@ -1,5 +1,22 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { Routes, Route } from "react-router-dom";
+import Login from "./pages/Login";
+import Register from "./pages/Register";
+import ProtectedRoute from "./components/ProtectedRoute";
 import { motion } from "framer-motion";
+import VerifyEmail from "./pages/VerifyEmail";
+import { useAuth } from "./context/AuthContext";
+import { useNavigate } from "react-router-dom";
+import Profile from "./pages/Profile";
+import {
+  collection,
+  onSnapshot,
+  addDoc,
+  serverTimestamp,
+  getDocs,
+  writeBatch
+} from "firebase/firestore";
+import { db } from "./firebase";
 
 import {
   ShieldCheck,
@@ -20,7 +37,7 @@ import {
 
 import "./App.css";
 
-const API_URL = "http://127.0.0.1:8000/api/predict";
+const API_URL = `${import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"}/api/predict`;
 
 const examples = [
   {
@@ -40,7 +57,35 @@ const examples = [
   },
 ];
 
-function App() {
+function Dashboard() {
+  const { user, logout } = useAuth();
+const navigate = useNavigate();
+const clearScanHistory = async () => {
+  try {
+    const scansRef = collection(db, "users", user.uid, "scans");
+    const snapshot = await getDocs(scansRef);
+
+    const batch = writeBatch(db);
+
+    snapshot.docs.forEach((scan) => {
+      batch.delete(scan.ref);
+    });
+
+    await batch.commit();
+
+  } catch (error) {
+    console.error("Failed to clear scan history:", error);
+    setError("Unable to clear scan history. Please try again.");
+  }
+};
+const handleLogout = async () => {
+  try {
+    await logout();
+    navigate("/login");
+  } catch (error) {
+    console.error("Logout failed:", error);
+  }
+};
   const [message, setMessage] = useState("");
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -48,13 +93,36 @@ function App() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   // Scan History
-  const [history, setHistory] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem("threatiq_history")) || [];
-    } catch {
-      return [];
+  const [history, setHistory] = useState([]);
+const [historyLoading, setHistoryLoading] = useState(true);
+useEffect(() => {
+  if (!user?.uid) {
+    setHistory([]);
+    setHistoryLoading(false);
+    return;
+  }
+
+  const scansRef = collection(db, "users", user.uid, "scans");
+
+  const unsubscribe = onSnapshot(
+    scansRef,
+    (snapshot) => {
+      const scanData = snapshot.docs.map((doc) => ({
+        ...doc.data(),
+        id: doc.id,
+      }));
+
+      setHistory(scanData);
+      setHistoryLoading(false);
+    },
+    (error) => {
+      console.error("Error loading scan history:", error);
+      setHistoryLoading(false);
     }
-  });
+  );
+
+  return unsubscribe;
+}, [user?.uid]);
 
   const [historySearch, setHistorySearch] = useState("");
   const [historyFilter, setHistoryFilter] = useState("ALL");
@@ -83,60 +151,77 @@ function App() {
 
 
   const analyseMessage = async () => {
-    if (!message.trim()) {
-      setError("Please enter a message to analyse.");
-      return;
+  if (!message.trim()) {
+    setError("Please enter a message to analyse.");
+    return;
+  }
+
+  setLoading(true);
+  setError("");
+  setResult(null);
+
+  try {
+    // STEP 1: Get prediction from FastAPI
+    const response = await fetch(API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        message: message.trim(),
+      }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.detail || "Analysis failed.");
     }
 
-    setLoading(true);
-    setError("");
-    setResult(null);
+    // STEP 2: Display prediction
+    setResult(data);
 
+    // STEP 3: Prepare scan record
+    const scanRecord = {
+      message: message.trim(),
+      prediction: data.prediction,
+      confidence: data.confidence,
+      class_probabilities: data.class_probabilities,
+      timestamp: new Date().toLocaleString(),
+    };
+
+    // STEP 4: Save scan to Firestore separately
     try {
-      const response = await fetch(API_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          message: message.trim(),
-        }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.detail || "Analysis failed.");
-      }
-
-      setResult(data);
-      const scanRecord = {
-  id: Date.now(),
-  message: message.trim(),
-  prediction: data.prediction,
-  confidence: data.confidence,
-  class_probabilities: data.class_probabilities,
-  timestamp: new Date().toLocaleString(),
-};
-
-setHistory((previousHistory) => {
-  const updatedHistory = [scanRecord, ...previousHistory];
-
-  localStorage.setItem(
-    "threatiq_history",
-    JSON.stringify(updatedHistory)
-  );
-
-  return updatedHistory;
-});
-    } catch (err) {
-      setError(
-        "Unable to connect to the AI engine. Please check whether the backend server is running."
+      await addDoc(
+        collection(db, "users", user.uid, "scans"),
+        {
+          message: scanRecord.message,
+          prediction: scanRecord.prediction,
+          confidence: scanRecord.confidence,
+          class_probabilities: scanRecord.class_probabilities,
+          timestamp: scanRecord.timestamp,
+          createdAt: serverTimestamp(),
+        }
       );
-    } finally {
-      setLoading(false);
+    } catch (firestoreError) {
+      console.error("Firestore saving failed:", firestoreError);
+
+      setError(
+        "Analysis completed, but we couldn't save this scan to your history."
+      );
     }
-  };
+
+  } catch (err) {
+    console.error("AI analysis failed:", err);
+
+    setError(
+      err.message || "Unable to connect to the AI engine. Please try again."
+    );
+
+  } finally {
+    setLoading(false);
+  }
+};
 
   const loadExample = (example) => {
     setMessage(example.message);
@@ -260,11 +345,21 @@ const riskIndicators = result
           <a href="#scanner" onClick={() => setMenuOpen(false)}>Message Scanner</a>
           <a href="#technology" onClick={() => setMenuOpen(false)}>Technology</a>
           <a href="#languages" onClick={() => setMenuOpen(false)}>Languages</a>
+          <a href="/profile" onClick={() => setMenuOpen(false)}>
+  My Profile
+</a>
         </div>
 
         <a href="#scanner" className="nav-cta">
           Try AI Scanner <ArrowRight size={16} />
         </a>
+        <button
+  className="nav-cta"
+  onClick={handleLogout}
+  type="button"
+>
+  Logout
+</button>
 
         <button
           className="mobile-menu"
@@ -844,17 +939,16 @@ const riskIndicators = result
     </select>
 
     <button
-      className="clear-history-btn"
-      onClick={() => {
-        if (window.confirm("Are you sure you want to clear all scan history?")) {
-          setHistory([]);
-          localStorage.removeItem("threatiq_history");
-        }
-      }}
-      disabled={history.length === 0}
-    >
-      Clear History
-    </button>
+  className="clear-history-btn"
+  onClick={async () => {
+    if (window.confirm("Are you sure you want to clear all scan history?")) {
+      await clearScanHistory();
+    }
+  }}
+  disabled={history.length === 0}
+>
+  Clear History
+</button>
 
   </div>
 
@@ -1074,6 +1168,33 @@ const riskIndicators = result
       </footer>
 
     </div>
+  );
+}
+
+function App() {
+  return (
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<Register />} />
+      <Route path="/verify-email" element={<VerifyEmail />} />
+      <Route
+  path="/profile"
+  element={
+    <ProtectedRoute>
+      <Profile />
+    </ProtectedRoute>
+  }
+/>
+
+      <Route
+        path="/"
+        element={
+          <ProtectedRoute>
+            <Dashboard />
+          </ProtectedRoute>
+        }
+      />
+    </Routes>
   );
 }
 

@@ -1,4 +1,6 @@
-from fastapi import FastAPI, HTTPException
+import os
+from fastapi import FastAPI, HTTPException, Depends
+from backend.auth import verify_firebase_token
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -20,12 +22,19 @@ app = FastAPI(
 # CORS CONFIGURATION
 # ==========================================
 
+FRONTEND_URL = os.getenv("FRONTEND_URL", "")
+
+ALLOWED_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+
+if FRONTEND_URL:
+    ALLOWED_ORIGINS.append(FRONTEND_URL.rstrip("/"))
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173"
-    ],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -104,3 +113,15 @@ def predict(request: MessageRequest):
             status_code=500,
             detail="Prediction failed. Please try again."
         )
+# ==========================================
+# AUTHENTICATION VERIFICATION
+# ==========================================
+
+@app.get("/api/auth/me")
+async def get_current_user(
+    user: dict = Depends(verify_firebase_token)
+):
+    return {
+        "authenticated": True,
+        "user": user
+    }    

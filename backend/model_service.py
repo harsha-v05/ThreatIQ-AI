@@ -11,10 +11,17 @@ from transformers import (
 # CONFIGURATION
 # ==========================================
 
-MODEL_PATH = (
-    Path(__file__).resolve().parent.parent
-    / "models"
-    / "trained_model"
+import os
+
+MODEL_PATH = Path(
+    os.getenv(
+        "MODEL_PATH",
+        str(
+            Path(__file__).resolve().parent.parent
+            / "models"
+            / "trained_model"
+        )
+    )
 )
 
 MAX_LENGTH = 128

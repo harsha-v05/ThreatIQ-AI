@@ -1,0 +1,17 @@
+.git
+.gitignore
+**/.venv/
+**/venv/
+**/__pycache__/
+**/*.pyc
+**/.env
+**/.env.*
+backend/firebase-service-account.json
+backend/get_test_token.py
+frontend/
+node_modules/
+evaluation/
+*.log
+models/
+*.safetensors
+*.bin

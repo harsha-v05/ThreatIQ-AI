@@ -32,3 +32,9 @@ Thumbs.db
 # Unnecessary root npm files
 /package.json
 /package-lock.json
+
+# Firebase Admin credentials
+backend/firebase-service-account.json
+
+# Local authentication testing
+backend/get_test_token.py
