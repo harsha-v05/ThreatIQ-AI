@@ -65,3 +65,30 @@ a {
 #root {
   min-height: 100vh;
 }
+
+/* ThreatIQ refinement: consistent focus, rendering and motion */
+:root {
+  color-scheme: dark;
+  --surface-glass: rgba(17, 24, 39, .76);
+  --border-soft: rgba(148, 163, 184, .14);
+}
+body {
+  background:
+    radial-gradient(ellipse at 12% 0%, rgba(91, 62, 190, .10), transparent 34rem),
+    radial-gradient(ellipse at 92% 18%, rgba(14, 165, 233, .07), transparent 30rem),
+    var(--bg-primary);
+}
+button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; }
+:focus-visible {
+  outline: 2px solid #a78bfa;
+  outline-offset: 3px;
+}
+::selection { background: rgba(139, 92, 246, .42); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
